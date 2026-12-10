@@ -1,0 +1,106 @@
+# 风险分层策略 v2
+# 分类脚本：tools/risk_classify.py
+# 规则：路径决定初始 Tier；多个 Tier 命中时取最高风险（T4 > T3 > T2 > T1 > T0）。
+# 标签可以升级 Tier，不能随意降级。
+
+version: 2
+default_tier: T2
+ai_review_required: true
+# AI 结论是建议；human_approvals 是最终确认人数。
+# auto_merge_after_human=true 表示该 Tier 在拿到「当前提交上的原生 Approve」后允许自动排队。
+
+# 防自我提权：这些路径无论 tiers 怎么配，一律强制 T4（Security + Admin）。
+# 分类脚本优先应用本段；validate_template.py 会检查本段没有被删除或改动。
+governance:
+  tier: T4
+  paths:
+    - ".github/*"          # workflow / CODEOWNERS / PR 模板
+    - "CODEOWNERS"
+    - "policy/*"           # 本文件所在目录
+    - "tools/risk_classify.py"
+    - "tools/validate_template.py"
+    - "tools/validate_modules.py"
+    - "tools/validate_repo.py"
+
+tiers:
+  T0:
+    description: 文档、测试、格式、注释
+    paths:
+      - "docs/*"
+      - "*.md"
+      - "tests/*"
+      - "LICENSE*"
+      - ".gitignore"
+    required_checks: [lint, unit, contract]
+    ai_reviewers: 1
+    human_approvals: 1
+    auto_merge_after_human: true
+    canary: false
+
+  T1:
+    description: 工具、脚本、数据、UI（非运行时）
+    paths:
+      - "tools/*"
+      - "scripts/*"
+      - "data/*"
+      - "ui/*"
+      - "offline/datasets/*"
+      - "offline/training/*"
+    required_checks: [lint, unit, integration, security]
+    ai_reviewers: 2
+    human_approvals: 1
+    auto_merge_after_human: true
+    canary: true
+
+  T2:
+    description: 运行时模块：感知、技能、认知、数据；构建配置
+    paths:
+      - "modules/perception/*"
+      - "modules/skills/*"
+      - "modules/cognition/*"
+      - "modules/sensors/*"
+      - "modules/data/*"
+      - "robot_platform/*"
+      - "gateway/*"
+      - "pyproject.toml"
+      - "AGENTS.md"          # 给 AI 的指令，改动会影响 AI 行为
+    required_checks: [lint, unit, contract, sim, security]
+    ai_reviewers: 2
+    human_approvals: 1
+    auto_merge_after_human: false
+    canary: true
+
+  T3:
+    description: 控制、安全、机械臂、夹爪、硬件驱动
+    paths:
+      - "modules/control/*"
+      - "modules/safety/*"
+      - "modules/arms/*"
+      - "modules/grippers/*"
+      - "modules/hardware/*"
+    required_checks: [lint, unit, contract, sim, hil, safety]
+    ai_reviewers: 2
+    human_approvals: 2
+    auto_merge_after_human: false
+    canary: true
+
+  T4:
+    description: 安全、部署、密钥、CI、策略
+    paths:
+      - "security/*"
+      - "deploy/*"
+      - ".github/*"
+      - "policy/*"
+      - "**.env"
+      - "**secrets*"
+    required_checks: [security, sbom, signed-commits]
+    ai_reviewers: 2
+    human_approvals: 2
+    auto_merge_after_human: false
+    canary: false
+
+# 匹配语义（与 tools/risk_classify.py 一致）：
+# - 用 fnmatch：`*` 也匹配 `/`，所以 `docs/*` 覆盖 `docs/a/b.md`。
+# - 每个文件单独判级；整个 PR 取所有文件里的最高 Tier。
+# - required_checks / human_approvals / ai_reviewers 取所有命中 Tier 的并集/最大值。
+# - 没有任何路径命中的文件按 default_tier（T2）处理，并在输出里列入 unmatched，绝不降为 T0。

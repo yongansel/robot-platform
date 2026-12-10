@@ -1,0 +1,3 @@
+# 风险分类示例输入（随模板交付，make validate / make classify 直接用这个文件）
+# 每行一个变更文件；重命名写 "old -> new"
+security/keys.yaml
