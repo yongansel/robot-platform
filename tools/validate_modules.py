@@ -14,7 +14,8 @@
 4. 每个域在 .github/CODEOWNERS 里有 /modules/<域>/ 规则。
 5. module.yaml 的 consumers 都能在 module-map.yaml 或平台域中找到。
 
-仓库里还没有模块时输出 WARN 并返回 0（模板刚拷贝的阶段）。
+fail-closed：modules/<域>/<模块>/ 目录没有 module.yaml 直接失败；
+module-map.yaml 或 docs/OWNERSHIP.md 缺失也直接失败，不做空过。
 """
 
 from __future__ import annotations
@@ -81,12 +82,29 @@ def has_codeowners_rule(rules: list[str], domain: str) -> bool:
     return False
 
 
+def discover_module_dirs(root: Path) -> list[Path]:
+    """所有 modules/<域>/<模块>/ 目录；__pycache__ 不算模块。"""
+    dirs: list[Path] = []
+    for domain_dir in sorted(root.glob("modules/*")):
+        if not domain_dir.is_dir() or domain_dir.name == "__pycache__":
+            continue
+        for module_dir in sorted(domain_dir.iterdir()):
+            if module_dir.is_dir() and module_dir.name != "__pycache__":
+                dirs.append(module_dir)
+    return dirs
+
+
 def validate(root: Path, map_path: Path, docs_path: Path, codeowners_path: Path) -> list[str]:
     errors: list[str] = []
+    module_dirs = discover_module_dirs(root)
     module_files = sorted(root.glob("modules/*/*/module.yaml"))
-    if not module_files:
-        print("WARN: 还没有 modules/*/*/module.yaml，跳过模块一致性校验")
-        return []
+
+    if not module_dirs:
+        fail(errors, "modules/ 下没有任何模块目录（modules/<域>/<模块>/）；本校验不做空过")
+    for module_dir in module_dirs:
+        if not (module_dir / "module.yaml").is_file():
+            rel = module_dir.relative_to(root).as_posix()
+            fail(errors, f"{rel}: 模块目录缺少 module.yaml（fail-closed）")
 
     if not map_path.is_file():
         fail(errors, f"缺少 {map_path}（CI 路径过滤依赖它）")
@@ -186,8 +204,12 @@ def main() -> int:
         print(f"FAIL: {len(errors)} 处不一致")
         return 1
 
-    count = len(list(root.glob("modules/*/*/module.yaml")))
-    print(f"OK: {count} 个模块在 module.yaml / module-map.yaml / OWNERSHIP.md / CODEOWNERS 上一致")
+    module_dirs = discover_module_dirs(root)
+    module_files = sorted(root.glob("modules/*/*/module.yaml"))
+    names = [f.relative_to(root).as_posix() for f in module_files]
+    print(f"OK: 扫描 {len(module_dirs)} 个模块目录、{len(module_files)} 个 module.yaml")
+    print("OK: module-map.yaml / docs/OWNERSHIP.md / .github/CODEOWNERS 均已校验")
+    print(f"OK: {len(module_files)} 个模块元数据一致：{'、'.join(names)}")
     return 0
 
 
