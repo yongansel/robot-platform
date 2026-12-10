@@ -172,10 +172,33 @@ def check_merge_gate() -> None:
         fail("merge-after-human.yml 仍用 human-approved 标签触发合入")
     if "commit_id" not in merge_yml or "headRefOid" not in merge_yml:
         fail("merge-after-human.yml 没有校验「当前提交上的 Approve」")
+    if "AUTOMERGE_ENABLED" not in merge_yml:
+        fail("merge-after-human.yml 缺少 AUTOMERGE_ENABLED 默认关闭门禁")
+    if "--match-head-commit" not in merge_yml:
+        fail("merge-after-human.yml 的 gh pr merge 没有 --match-head-commit")
+    if 'gh pr merge --disable-auto "$PR" || true' in merge_yml:
+        fail("撤销 auto-merge 被 || true 吞错")
     for rel in [".github/workflows/ci.yml", ".github/workflows/ai-review.yml"]:
         if "merge_group" not in (ROOT / rel).read_text(encoding="utf-8"):
             fail(f"{rel} 缺少 merge_group 触发，merge queue 里的 required check 会永远 pending")
-    print("OK: 合入绑定当前提交 Approve；merge_group 已覆盖")
+    print("OK: 合入绑定当前提交 Approve；自动合入默认关闭且绑定 SHA；merge_group 已覆盖")
+
+
+def check_triage_order() -> None:
+    text = (ROOT / ".github/workflows/ai-triage.yml").read_text(encoding="utf-8")
+    clear = text.find("Clear stale risk labels")
+    classify = text.find("risk_classify.py")
+    if clear < 0:
+        fail("ai-triage.yml 缺少清旧 risk:* 标签的步骤")
+    if classify < 0:
+        fail("ai-triage.yml 找不到 risk_classify.py 调用")
+    if clear > classify:
+        fail("ai-triage.yml 的清标签步骤必须在分类之前")
+    if "previous_filename" not in text:
+        fail("ai-triage.yml 没有把 previous_filename 传给分类器")
+    clear_line = text.count("\n", 0, clear) + 1
+    classify_line = text.count("\n", 0, classify) + 1
+    print(f"OK: ai-triage 清标签先于分类（{clear_line} < {classify_line}）；重命名传旧路径")
 
 
 def check_no_template_validator() -> None:
@@ -233,6 +256,7 @@ def main() -> int:
     check_owner_placeholders()
     check_classifier()
     check_merge_gate()
+    check_triage_order()
     check_no_template_validator()
     check_modules()
     print("PASS: instance repo is internally consistent")
