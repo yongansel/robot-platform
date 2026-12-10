@@ -37,6 +37,8 @@ REQUIRED = [
     ".github/workflows/merge-after-human.yml",
     "policy/risk-tiers.yaml",
     "policy/changed.example.txt",
+    "module-map.yaml",
+    "docs/OWNERSHIP.md",
     "tools/risk_classify.py",
     "tools/validate_modules.py",
     "labels.yml",
@@ -47,6 +49,8 @@ REQUIRED = [
     "SECURITY.md",
     "CODE_OF_CONDUCT.md",
 ]
+
+PLACEHOLDER_OWNER = "REPLACE-WITH-GITHUB-HANDLE"
 
 
 def fail(message: str) -> None:
@@ -115,6 +119,22 @@ def check_codeowners() -> None:
     print(f"OK: CODEOWNERS 覆盖 {len(domains)} 个模块域")
 
 
+def check_owner_placeholders() -> None:
+    hits: list[str] = []
+    for rel in ["docs/OWNERSHIP.md", ".github/CODEOWNERS"]:
+        path = ROOT / rel
+        if path.is_file() and PLACEHOLDER_OWNER in path.read_text(encoding="utf-8"):
+            hits.append(rel)
+    for module_file in sorted(ROOT.glob("modules/*/*/module.yaml")):
+        if PLACEHOLDER_OWNER in module_file.read_text(encoding="utf-8"):
+            hits.append(module_file.relative_to(ROOT).as_posix())
+    if hits:
+        print("WARN: owner 仍是占位符 @REPLACE-WITH-GITHUB-HANDLE：" + "、".join(hits))
+        print("WARN: 挂 GitHub 前必须替换为真实团队/账号，否则 CODEOWNERS 不生效")
+    else:
+        print("OK: owner 占位符已替换")
+
+
 def run_classify(changed_text: str) -> tuple[int, dict]:
     with tempfile.TemporaryDirectory() as tmp:
         changed = Path(tmp) / "changed.txt"
@@ -156,6 +176,13 @@ def check_merge_gate() -> None:
         if "merge_group" not in (ROOT / rel).read_text(encoding="utf-8"):
             fail(f"{rel} 缺少 merge_group 触发，merge queue 里的 required check 会永远 pending")
     print("OK: 合入绑定当前提交 Approve；merge_group 已覆盖")
+
+
+def check_no_template_validator() -> None:
+    stray = ROOT / "tools/validate_template.py"
+    if stray.exists():
+        fail("实例仓不应包含 tools/validate_template.py（模板侧专用，会要求 hil.yml）")
+    print("OK: 实例仓未残留 validate_template.py")
 
 
 def check_modules() -> None:
@@ -203,8 +230,10 @@ def main() -> int:
     check_pyproject()
     check_contract_tests()
     check_codeowners()
+    check_owner_placeholders()
     check_classifier()
     check_merge_gate()
+    check_no_template_validator()
     check_modules()
     print("PASS: instance repo is internally consistent")
     return 0
