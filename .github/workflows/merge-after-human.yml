@@ -1,0 +1,134 @@
+name: merge-after-human
+
+# 合入依据：**当前提交（head SHA）上的 GitHub 原生 Approve**，不是标签。
+# - 推新提交 -> 旧审批不再匹配 head SHA -> 自动队列被撤销。
+# - 撤销审批 / 转 draft -> 自动队列被撤销。
+# - `human-approved` 只是结果标签（给人看板看），不参与任何判定，也不触发本流程。
+#
+# 依赖（必须先在 Settings 配好，缺一项就不成立）：
+# - Rulesets / 分支保护：Require a pull request before merging
+# - Require review from Code Owners（保证批准人就是 owner）
+# - Dismiss stale approvals when new commits are pushed
+# - Require status checks：lint / unit / contract / security / ai-review
+# - Allow auto-merge
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+  pull_request_target:
+    types: [synchronize, ready_for_review, converted_to_draft]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: merge-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  revoke:
+    # 新提交 / 转 draft = 人工确认作废：先撤 auto-merge，再撤展示标签。
+    if: |
+      github.event_name == 'pull_request_target' &&
+      (github.event.action == 'synchronize' || github.event.action == 'converted_to_draft')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disable auto-merge and drop display label
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PR="${{ github.event.pull_request.number }}"
+          gh pr merge --disable-auto "$PR" || true
+          gh pr edit "$PR" --remove-label human-approved || true
+
+  revoke_on_dismiss:
+    if: |
+      github.event_name == 'pull_request_review' &&
+      github.event.review.state == 'dismissed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disable auto-merge after a dismissed review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PR="${{ github.event.pull_request.number }}"
+          gh pr merge --disable-auto "$PR" || true
+          gh pr edit "$PR" --remove-label human-approved || true
+
+  enable:
+    # 只在真收到 Approve 时考虑；标签永远不触发。
+    if: |
+      github.event_name == 'pull_request_review' &&
+      github.event.review.state == 'approved'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify approval is attached to the current head SHA
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          PR="${{ github.event.pull_request.number }}"
+
+          HEAD_SHA=$(gh pr view "$PR" --repo "$REPO" --json headRefOid --jq .headRefOid)
+          IS_DRAFT=$(gh pr view "$PR" --repo "$REPO" --json isDraft --jq .isDraft)
+          if [ "$IS_DRAFT" = "true" ]; then
+            echo "::error::draft PR 不进入自动队列"
+            exit 1
+          fi
+
+          LABELS=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')
+
+          # 只有 T0/T1 允许自动排队；出现任何更高风险标签都拒绝。
+          if printf '%s\n' "$LABELS" | grep -Eq '^risk:T[234]$'; then
+            echo "::error::PR 带 T2/T3/T4 标签，禁止自动排队"
+            exit 1
+          fi
+          if ! printf '%s\n' "$LABELS" | grep -Eq '^risk:T[01]$'; then
+            echo "::error::缺少 risk:T0/risk:T1 标签，按 fail-closed 处理"
+            exit 1
+          fi
+
+          # 取每个用户最新的一条非评论 review，必须是 APPROVED 且 commit_id == head SHA。
+          APPROVALS=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" \
+            | jq -s --arg sha "$HEAD_SHA" '
+                [.[][] | select(.state != "COMMENTED")]
+                | group_by(.user.login)
+                | map(max_by(.submitted_at))
+                | map(select(.state == "APPROVED" and .commit_id == $sha))
+                | length')
+
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "approvals_on_head=$APPROVALS" >> "$GITHUB_OUTPUT"
+          if [ "$APPROVALS" -lt 1 ]; then
+            echo "::error::当前提交 $HEAD_SHA 上没有 APPROVED review（旧提交的批准不算）"
+            exit 1
+          fi
+
+      - name: Enable auto-merge (T0/T1 only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PR="${{ github.event.pull_request.number }}"
+          gh pr merge --auto --squash "$PR"
+          # 结果标签：仅展示，回读不参与判定。
+          gh pr edit "$PR" --add-label human-approved || true
+
+      - name: Summary
+        run: |
+          echo "### 人工确认已绑定到当前提交" >> "$GITHUB_STEP_SUMMARY"
+          echo "- head SHA: \`${{ steps.verify.outputs.head_sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 当前提交上的 Approve 数: ${{ steps.verify.outputs.approvals_on_head }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 已开启 auto-merge（等 required checks 全绿后入队）" >> "$GITHUB_STEP_SUMMARY"
+
+# 说明：
+# - 本流程只做「auto-merge 开关」，不替代任何审批；真正的合入仍由 GitHub 的
+#   branch protection / merge queue 判定。
+# - Approve 的人是不是 owner，由 branch protection 的 "Require review from Code Owners" 保证。
+# - 如果 PR 申请了 changes requested，GitHub 本身会阻止合入。

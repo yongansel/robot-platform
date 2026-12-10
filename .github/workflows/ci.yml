@@ -1,0 +1,119 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  # merge queue 里必须重跑同一组检查，否则 required checks 永远 pending。
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          set -euo pipefail
+          python -m pip install -U pip
+          if [ ! -f pyproject.toml ]; then
+            echo "::error::仓库根缺少 pyproject.toml；先复制模板里的 pyproject.toml 或补上你自己的可安装包配置"
+            exit 1
+          fi
+          pip install -e ".[dev]"
+      - name: Governance self-check
+        run: python tools/validate_repo.py
+      - name: Ruff
+        run: ruff check .
+      - name: Mypy
+        run: |
+          set -euo pipefail
+          if [ -d src ]; then
+            mypy src
+          else
+            mypy robot_platform gateway
+          fi
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          set -euo pipefail
+          python -m pip install -U pip
+          if [ ! -f pyproject.toml ]; then
+            echo "::error::仓库根缺少 pyproject.toml"
+            exit 1
+          fi
+          pip install -e ".[dev]"
+      - name: Pytest
+        run: pytest -q
+
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          set -euo pipefail
+          python -m pip install -U pip
+          if [ ! -f pyproject.toml ]; then
+            echo "::error::仓库根缺少 pyproject.toml"
+            exit 1
+          fi
+          pip install -e ".[dev]"
+      - name: Contract tests
+        run: |
+          set -euo pipefail
+          TARGETS=""
+          [ -d tests/contract ] && TARGETS="$TARGETS tests/contract"
+          [ -d modules ] && TARGETS="$TARGETS modules"
+          if [ -z "$TARGETS" ]; then
+            echo "::error::找不到契约测试（tests/contract 或 modules/*/tests/contract）"
+            exit 1
+          fi
+          pytest -q $TARGETS
+
+  security:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: CodeQL init
+        uses: github/codeql-action/init@v3
+        with:
+          languages: python
+      - name: CodeQL analyze
+        uses: github/codeql-action/analyze@v3
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+# 说明：
+# - 这是通用 Python 模板。ROS2/colcon 项目把 unit/contract 换成 colcon test，
+#   并加 launch_testing；C++ 用 clang-tidy。
+# - 公网 PR 只跑 GitHub-hosted runner；不要在这里跑 HIL。
+# - required checks 在分支保护/Rulesets 里勾选这五个 job 名：
+#   lint、unit、contract、security、ai-review
+# - `merge_group` 触发时这五个 job 会以同名重跑，merge queue 才能正确判断。
