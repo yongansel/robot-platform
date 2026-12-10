@@ -1,0 +1,22 @@
+name: skills.pick
+version: 0.1.0
+owner: skills-team
+status: beta
+description: pick 技能示例（用于 validate_modules 自检）
+
+paths:
+  - modules/skills/pick
+
+interfaces:
+  provides: [Skill]
+  requires: [PerceptionService]
+  version: "1.0"
+  compatibility: backward
+
+consumers:
+  - apps
+
+release:
+  versioning: semver
+  cadence: "1 week"
+  changelog: CHANGELOG.md

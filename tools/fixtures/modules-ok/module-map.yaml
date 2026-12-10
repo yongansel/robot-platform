@@ -1,0 +1,10 @@
+modules:
+  perception:
+    paths: ["modules/perception/*"]
+    consumers: ["skills", "cognition", "apps"]
+  skills:
+    paths: ["modules/skills/*"]
+    consumers: ["cognition", "apps"]
+
+platform:
+  paths: ["robot_platform/*", "gateway/*"]

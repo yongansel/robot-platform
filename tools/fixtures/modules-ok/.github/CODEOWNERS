@@ -1,0 +1,6 @@
+# 示例 CODEOWNERS（供 validate_modules 自检）
+*                       @your-org/platform-owners
+/modules/perception/    @your-org/perception-owners
+/modules/skills/        @your-org/skills-owners
+/.github/               @your-org/platform-owners @your-org/security
+/policy/                @your-org/platform-owners @your-org/security

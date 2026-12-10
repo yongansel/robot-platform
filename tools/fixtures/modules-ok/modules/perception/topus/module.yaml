@@ -1,0 +1,23 @@
+name: perception.topus
+version: 0.1.0
+owner: perception-team
+status: beta
+description: 感知模块示例（用于 validate_modules 自检）
+
+paths:
+  - modules/perception/topus
+
+interfaces:
+  provides: [PerceptionService]
+  requires: [CameraDriver]
+  version: "1.0"
+  compatibility: backward
+
+consumers:
+  - skills
+  - apps
+
+release:
+  versioning: semver
+  cadence: "2 weeks"
+  changelog: CHANGELOG.md
