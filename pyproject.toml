@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robot-platform"
+version = "0.1.0"
+description = "机器人 AI 原生平台：契约层 + MCP Gateway 骨架（v0.1）"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",
+  "PyYAML>=6",
+  "ruff>=0.6",
+  "mypy>=1.10",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+# 只打包平台层与网关。模块（modules/）按设计是独立构建/发布的单元，
+# 现在留在仓库里便于跑契约测试，但不进同一个发行包。
+include = ["robot_platform*", "gateway*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "modules", "gateway"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.mypy]
+python_version = "3.11"
+files = ["robot_platform", "gateway"]
+strict = false
