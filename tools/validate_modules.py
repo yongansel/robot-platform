@@ -183,8 +183,10 @@ def validate(root: Path, map_path: Path, docs_path: Path, codeowners_path: Path)
 
 
 def main() -> int:
+    # 默认按脚本位置定仓根，保证在任意 cwd 下直接运行都能找到 modules/ 与元数据。
+    repo_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser()
-    parser.add_argument("--root", default=".")
+    parser.add_argument("--root", default=str(repo_root), help="仓库根；默认按脚本位置推断")
     parser.add_argument("--map", default="module-map.yaml")
     parser.add_argument("--docs", default="docs/OWNERSHIP.md")
     parser.add_argument("--codeowners", default=".github/CODEOWNERS")
