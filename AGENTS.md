@@ -77,6 +77,9 @@ python tools/risk_classify.py --files changed.txt --policy policy/risk-tiers.yam
 
 # 治理自检
 python tools/validate_repo.py
+
+# 模板同步（治理门禁文件改了必须跑）
+python tools/export_template.py --check --from . --to ../robot-platform-architecture/ai-development/repo-template
 ```
 
 ## 约定
@@ -86,6 +89,7 @@ python tools/validate_repo.py
 - 新增能力必须同时提供：实现、测试、`tools.yaml`（如果是 MCP tool）、`AGENTS.md` 说明。
 - 模型/数据变更必须登记 `registry`，附 hash、指标、许可证。
 - 不要跨模块 import 对方内部实现；只依赖 `robot_platform/contracts`。
+- 治理门禁文件（`merge-after-human.yml`、`ai-triage.yml`、`ai-review.yml`、`risk_classify.py`、`risk-tiers.yaml`）只改本仓；改完必须跑 `python tools/export_template.py --from . --to ../robot-platform-architecture/ai-development/repo-template` 同步模板，禁止手改模板里的这 5 个文件。
 
 ## 禁止
 
