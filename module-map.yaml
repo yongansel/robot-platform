@@ -1,0 +1,11 @@
+# 域 → 路径 → 消费方映射；CI 路径过滤与 tools/validate_modules.py 依赖它。
+modules:
+  perception:
+    paths: ["modules/perception/*"]
+    consumers: ["skills", "apps"]
+  skills:
+    paths: ["modules/skills/*"]
+    consumers: ["apps"]
+
+platform:
+  paths: ["robot_platform/*", "gateway/*"]

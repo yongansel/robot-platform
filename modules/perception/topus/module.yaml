@@ -1,0 +1,24 @@
+# 模块元数据：modules/perception/topus
+name: perception.topus
+version: 0.1.0
+owner: "@REPLACE-WITH-GITHUB-HANDLE"
+status: beta
+description: >
+  TOPUS 感知模块骨架：场景查询、物体档案、6D 位姿；只读，不控制执行器。
+
+paths:
+  - modules/perception/topus
+
+interfaces:
+  provides: [PerceptionService, ToolProvider]
+  requires: []
+  version: "1.0"
+  compatibility: backward
+
+consumers:
+  - skills
+  - apps
+
+release:
+  versioning: semver
+  cadence: "2 weeks"
