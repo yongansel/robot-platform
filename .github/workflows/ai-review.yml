@@ -21,7 +21,11 @@ concurrency:
 
 jobs:
   review:
-    if: github.event_name != 'merge_group' && github.event.pull_request.draft == false
+    # AI 开关：未设置 vars.AI_ENABLED 时整个 review job 跳过（没 key 跑不起来）。
+    if: |
+      vars.AI_ENABLED == 'true' &&
+      github.event_name != 'merge_group' &&
+      github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
