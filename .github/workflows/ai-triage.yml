@@ -25,11 +25,28 @@ jobs:
       - name: Install classifier deps
         run: python -m pip install -U pip pyyaml
 
-      - name: Fetch changed files
+      # 必须先清旧标签：分类失败时 PR 必须停在「零 risk 标签」，
+      # 否则上一轮残留的 risk:T0 会被 merge-after-human 当成放行依据。
+      - name: Clear stale risk labels
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 重命名必须同时给出旧路径，否则 risk_classify 的「重命名判旧路径」会被绕过。
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          PR="${{ github.event.pull_request.number }}"
+          CURRENT=$(gh pr view "$PR" --repo "$REPO" \
+            --json labels --jq '[.labels[].name | select(startswith("risk:"))] | .[]')
+          for old in $CURRENT; do
+            gh pr edit "$PR" --repo "$REPO" --remove-label "$old"
+          done
+
+      - name: Fetch changed files and classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 重命名输出 `old -> new`（与 tools/risk_classify.py 的约定一致）；
+          # 只传新路径会绕过「重命名同时判旧路径」。
           gh api \
             "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" \
             --paginate \
@@ -46,21 +63,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          REPO="${{ github.repository }}"
           PR="${{ github.event.pull_request.number }}"
           TIER=$(python -c "import json;print(json.load(open('risk.json'))['tier'])")
+          gh pr edit "$PR" --repo "$REPO" --add-label "risk:$TIER"
 
-          # 先清掉旧的 risk:* 标签，避免降级/重命名后残留一个过期的低风险标签。
-          CURRENT=$(gh pr view "$PR" --repo "${{ github.repository }}" \
-            --json labels --jq '[.labels[].name | select(startswith("risk:"))] | .[]')
-          for old in $CURRENT; do
-            gh pr edit "$PR" --remove-label "$old" || true
-          done
+      # 未匹配路径按默认 T2 处理（不自动合入），但必须让人看见，不能只留在 JSON 里。
+      - name: Comment unmatched paths
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ ! -f risk.json ]; then
+            exit 0
+          fi
+          REPO="${{ github.repository }}"
+          PR="${{ github.event.pull_request.number }}"
+          python - <<'PY' > unmatched.md
+          import json
 
-          gh pr edit "$PR" --add-label "risk:$TIER"
+          with open("risk.json", encoding="utf-8") as fh:
+              data = json.load(fh)
+          paths = data.get("unmatched") or []
+          if paths:
+              print("风险分类发现未匹配路径，按默认 T2 处理（需要人工确认）：")
+              for path in paths:
+                  print(f"- `{path}`")
+          PY
+          if [ -s unmatched.md ]; then
+            gh pr comment "$PR" --repo "$REPO" --body-file unmatched.md
+          fi
 
-      # 分类失败时本 job 会失败（脚本退出码 2），不会留下任何 risk 标签；
-      # merge-after-human 要求必须带 risk:T0/T1 才排队，因此等价于禁止合入。
-
+      # 分类失败时本 job 会失败（退出码 2），且旧 risk:* 已在前面清空，
+      # 结果是零标签 = 必须人工介入。
       # 这里接你的 LLM。Claude Code Action 的输入名以你锁定的版本为准。
       - name: AI triage summary
         uses: anthropics/claude-code-action@v1
