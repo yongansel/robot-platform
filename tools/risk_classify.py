@@ -14,8 +14,9 @@ changed.txt 每行一个变更文件，支持重命名：
 - 重命名同时判旧路径和新路径，取更高者。
 - governance 段里的路径（.github/、policy/、分类脚本自身）强制 T4。
 - 多 Tier 命中时 required_checks 取并集、human_approvals/ai_reviewers 取最大值。
-- 没有命中任何规则的单一文件按 default_tier（默认 T2），列入 unmatched，不会降为 T0。
-- 任何分类失败（空变更、策略缺段、未知 Tier、格式错误）退出码 2，调用方必须停止合入。
+- 没有命中任何规则的单一文件按 default_tier（默认 T2），列入 unmatched，不会降为 T0；
+  加 --strict-unmatched 时退出码 2。
+- 任何分类失败（空变更、策略缺字段/类型错误、未知 Tier、坏重命名、非 UTF-8 输入）退出码 2。
 """
 
 from __future__ import annotations
@@ -53,30 +54,76 @@ def parse_changes(raw: str) -> list[dict]:
         if " -> " in line:
             old, new = line.split(" -> ", 1)
             previous, file = normalize(old), normalize(new)
+        elif line.endswith(" ->"):
+            previous, file = normalize(line[:-3]), ""
+        elif line.startswith("-> "):
+            previous, file = "", normalize(line[3:])
+        elif line == "->":
+            previous, file = "", ""
         elif "\t" in line:
             old, new = line.split("\t", 1)
             previous, file = normalize(old), normalize(new)
         else:
             file = normalize(line)
+        if previous is not None and not previous:
+            raise ClassifyError(f"changed.txt 第 {line_no} 行缺少旧路径（格式：old -> new）")
         if not file:
             raise ClassifyError(f"changed.txt 第 {line_no} 行是空路径")
         changes.append({"file": file, "previous": previous})
     return changes
 
 
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ClassifyError(message)
+
+
+def _require_str_list(spec: dict, tier: str, key: str, *, allow_empty: bool) -> None:
+    value = spec.get(key)
+    _require(isinstance(value, list), f"{tier}.{key} 必须是数组")
+    if not allow_empty:
+        _require(bool(value), f"{tier}.{key} 不能为空")
+    _require(
+        all(isinstance(item, str) and item for item in value),
+        f"{tier}.{key} 必须是非空字符串数组",
+    )
+
+
 def load_policy(path: Path) -> dict:
     policy = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(policy, dict):
-        raise ClassifyError("risk-tiers.yaml 不是 mapping")
+    _require(isinstance(policy, dict), "risk-tiers.yaml 不是 mapping")
+
     tiers = policy.get("tiers")
-    if not isinstance(tiers, dict) or not tiers:
-        raise ClassifyError("risk-tiers.yaml 缺少 tiers")
-    for name in tiers:
-        if name not in ORDER:
-            raise ClassifyError(f"未知 Tier: {name}")
+    _require(isinstance(tiers, dict) and bool(tiers), "risk-tiers.yaml 缺少 tiers")
+    for name, spec in tiers.items():
+        _require(name in ORDER, f"未知 Tier: {name}")
+        _require(isinstance(spec, dict), f"{name} 必须是 mapping")
+        _require_str_list(spec, name, "paths", allow_empty=True)
+        _require_str_list(spec, name, "required_checks", allow_empty=False)
+        for key in ("human_approvals", "ai_reviewers"):
+            value = spec.get(key)
+            _require(
+                isinstance(value, int) and not isinstance(value, bool) and value >= 1,
+                f"{name}.{key} 必须是 >=1 的整数",
+            )
+        _require(
+            isinstance(spec.get("auto_merge_after_human"), bool),
+            f"{name}.auto_merge_after_human 必须是布尔值",
+        )
+        if "canary" in spec:
+            _require(isinstance(spec["canary"], bool), f"{name}.canary 必须是布尔值")
+
     governance = policy.get("governance")
-    if not isinstance(governance, dict) or not governance.get("paths"):
-        raise ClassifyError("risk-tiers.yaml 缺少 governance.paths（防自我提权段）")
+    _require(isinstance(governance, dict), "risk-tiers.yaml 缺少 governance")
+    _require(governance.get("tier") in ORDER, "governance.tier 非法")
+    _require_str_list(governance, "governance", "paths", allow_empty=False)
+
+    default_tier = policy.get("default_tier", "T2")
+    _require(default_tier in ORDER, f"default_tier 非法: {default_tier!r}")
+    _require(
+        isinstance(policy.get("ai_review_required", True), bool),
+        "ai_review_required 必须是布尔值",
+    )
     return policy
 
 
@@ -173,6 +220,11 @@ def main() -> int:
     parser.add_argument("--files", required=True, help="每行一个变更文件；重命名用 ' -> ' 或 TAB 分隔")
     parser.add_argument("--policy", required=True, help="risk-tiers.yaml")
     parser.add_argument("--json", action="store_true", help="输出 JSON（默认也是 JSON）")
+    parser.add_argument(
+        "--strict-unmatched",
+        action="store_true",
+        help="存在未匹配路径时 fail-closed（exit 2）；默认按 T2 处理并列入 unmatched",
+    )
     args = parser.parse_args()
 
     try:
@@ -180,7 +232,7 @@ def main() -> int:
         changes = parse_changes(raw)
         policy = load_policy(Path(args.policy))
         result = classify(changes, policy)
-    except (ClassifyError, OSError, yaml.YAMLError) as exc:
+    except (ClassifyError, OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         payload = {
             "tier": None,
             "fail_closed": True,
@@ -190,6 +242,15 @@ def main() -> int:
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         print(f"FAIL-CLOSED: {exc}", file=sys.stderr)
+        return 2
+
+    if args.strict_unmatched and result["unmatched"]:
+        result["fail_closed"] = True
+        result["errors"] = [
+            "存在未匹配路径且启用了 --strict-unmatched：" + ", ".join(result["unmatched"])
+        ]
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        print("FAIL-CLOSED: 未匹配路径（--strict-unmatched）", file=sys.stderr)
         return 2
 
     print(json.dumps(result, ensure_ascii=False, indent=2))
