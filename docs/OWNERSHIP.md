@@ -1,12 +1,11 @@
 # 模块所有权矩阵
 
-> Owner 目前是占位符 `@REPLACE-WITH-GITHUB-HANDLE`。挂 GitHub 前必须替换为真实团队/账号，
-> 否则 CODEOWNERS 不生效；`tools/validate_repo.py` 会对占位符报 WARN。
+> 试点期 owner 统一为 `@yongansel`；拆团队时再按域分配。
 
 | 模块 | Owner | 提供接口 | 消费方 | 发布节奏 | 状态 |
 |---|---|---|---|---|---|
-| `modules/perception` | @REPLACE-WITH-GITHUB-HANDLE | `PerceptionService`, `ToolProvider` | skills / apps | 2 周 | beta |
-| `modules/skills` | @REPLACE-WITH-GITHUB-HANDLE | `Skill` | apps | 1 周 | beta |
+| `modules/perception` | @yongansel | `PerceptionService`, `ToolProvider` | skills / apps | 2 周 | beta |
+| `modules/skills` | @yongansel | `Skill` | apps | 1 周 | beta |
 
 ## 规则
 

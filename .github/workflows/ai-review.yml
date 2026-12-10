@@ -14,6 +14,7 @@ permissions:
   contents: read
   pull-requests: write
   checks: write
+  id-token: write
 
 concurrency:
   group: ai-review-${{ github.event.pull_request.number || github.event.merge_group.head_sha }}
@@ -21,7 +22,11 @@ concurrency:
 
 jobs:
   review:
-    if: github.event_name != 'merge_group' && github.event.pull_request.draft == false
+    # AI 开关：未设置 vars.AI_ENABLED 时整个 review job 跳过（没 key 跑不起来）。
+    if: |
+      vars.AI_ENABLED == 'true' &&
+      github.event_name != 'merge_group' &&
+      github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -195,6 +200,24 @@ jobs:
           blockers=${{ steps.validate.outputs.blockers }} \
           conclusion=\`${{ steps.validate.outputs.conclusion }}\`\n\n\
           AI 只审核，不审批；合入需要具体的人确认。"
+
+  # AI 关闭时也要让 required check `ai-review` 有结论，否则分支保护会永远 pending。
+  ai-disabled-passthrough:
+    if: |
+      vars.AI_ENABLED != 'true' &&
+      github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish neutral ai-review check (AI disabled)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHA="${{ github.event.pull_request.head.sha }}"
+          jq -n --arg sha "$SHA" \
+            '{name:"ai-review", head_sha:$sha, status:"completed", conclusion:"neutral",
+              output:{title:"AI review disabled", summary:"vars.AI_ENABLED 未开启；跳过 AI review。"}}' > check.json
+          gh api -X POST "repos/${{ github.repository }}/check-runs" --input check.json
 
   merge-group-passthrough:
     if: github.event_name == 'merge_group'

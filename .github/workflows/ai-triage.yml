@@ -8,6 +8,7 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
+  id-token: write
 
 concurrency:
   group: ai-triage-${{ github.event.pull_request.number }}
@@ -98,7 +99,10 @@ jobs:
       # 分类失败时本 job 会失败（退出码 2），且旧 risk:* 已在前面清空，
       # 结果是零标签 = 必须人工介入。
       # 这里接你的 LLM。Claude Code Action 的输入名以你锁定的版本为准。
+      # AI 开关：未设置 vars.AI_ENABLED 时只跳过 LLM 摘要；
+      # 前面的拉文件、风险分类、打 risk 标签是确定性逻辑，继续跑。
       - name: AI triage summary
+        if: vars.AI_ENABLED == 'true'
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}

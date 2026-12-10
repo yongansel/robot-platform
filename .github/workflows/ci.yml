@@ -99,6 +99,9 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # gitleaks 要算 base...head 的提交范围，浅克隆会取不到父提交。
+          fetch-depth: 0
       - name: CodeQL init
         uses: github/codeql-action/init@v3
         with:
