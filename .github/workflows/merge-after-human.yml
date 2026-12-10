@@ -5,6 +5,10 @@ name: merge-after-human
 # - 撤销审批 / 转 draft -> 自动队列被撤销。
 # - `human-approved` 只是结果标签（给人看板看），不参与任何判定，也不触发本流程。
 #
+# **默认关闭**：`enable` job 只有在仓库变量 `AUTOMERGE_ENABLED` 显式为 'true' 时才运行。
+# 未设置或其它值 = 关闭。开启前必须通过 PILOT.md §7 的「开启自动合入前置条件」。
+# `revoke` / `revoke_on_dismiss` 无条件执行：撤销不该依赖开关。
+#
 # 依赖（必须先在 Settings 配好，缺一项就不成立）：
 # - Rulesets / 分支保护：Require a pull request before merging
 # - Require review from Code Owners（保证批准人就是 owner）
@@ -40,9 +44,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          REPO="${{ github.repository }}"
           PR="${{ github.event.pull_request.number }}"
-          gh pr merge --disable-auto "$PR" || true
-          gh pr edit "$PR" --remove-label human-approved || true
+          AUTO=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest \
+            --jq 'if .autoMergeRequest then "on" else "off" end')
+          if [ "$AUTO" = "on" ]; then
+            if ! gh pr merge --disable-auto --repo "$REPO" "$PR"; then
+              echo "::error::撤销 auto-merge 失败（PR #$PR）"
+              exit 1
+            fi
+          fi
+          gh pr edit "$PR" --repo "$REPO" --remove-label human-approved || true
 
   revoke_on_dismiss:
     if: |
@@ -55,13 +67,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          REPO="${{ github.repository }}"
           PR="${{ github.event.pull_request.number }}"
-          gh pr merge --disable-auto "$PR" || true
-          gh pr edit "$PR" --remove-label human-approved || true
+          AUTO=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest \
+            --jq 'if .autoMergeRequest then "on" else "off" end')
+          if [ "$AUTO" = "on" ]; then
+            if ! gh pr merge --disable-auto --repo "$REPO" "$PR"; then
+              echo "::error::撤销 auto-merge 失败（PR #$PR）"
+              exit 1
+            fi
+          fi
+          gh pr edit "$PR" --repo "$REPO" --remove-label human-approved || true
 
   enable:
+    # 默认关闭：未设置 vars.AUTOMERGE_ENABLED 或不为 'true' 时整个 job 跳过。
     # 只在真收到 Approve 时考虑；标签永远不触发。
     if: |
+      vars.AUTOMERGE_ENABLED == 'true' &&
       github.event_name == 'pull_request_review' &&
       github.event.review.state == 'approved'
     runs-on: ubuntu-latest
@@ -115,10 +137,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          REPO="${{ github.repository }}"
           PR="${{ github.event.pull_request.number }}"
-          gh pr merge --auto --squash "$PR"
+          HEAD_SHA="${{ steps.verify.outputs.head_sha }}"
+          # --match-head-commit：核对的 SHA 与实际合入的 SHA 必须是同一个；
+          # 中间被 push 时 gh 会失败，而不是把新提交放行。
+          gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" --repo "$REPO" "$PR"
           # 结果标签：仅展示，回读不参与判定。
-          gh pr edit "$PR" --add-label human-approved || true
+          gh pr edit "$PR" --repo "$REPO" --add-label human-approved || true
 
       - name: Summary
         run: |
@@ -126,9 +152,11 @@ jobs:
           echo "- head SHA: \`${{ steps.verify.outputs.head_sha }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- 当前提交上的 Approve 数: ${{ steps.verify.outputs.approvals_on_head }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- 已开启 auto-merge（等 required checks 全绿后入队）" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 开关：vars.AUTOMERGE_ENABLED=${{ vars.AUTOMERGE_ENABLED }}" >> "$GITHUB_STEP_SUMMARY"
 
 # 说明：
 # - 本流程只做「auto-merge 开关」，不替代任何审批；真正的合入仍由 GitHub 的
 #   branch protection / merge queue 判定。
 # - Approve 的人是不是 owner，由 branch protection 的 "Require review from Code Owners" 保证。
+#   按 CODEOWNERS 逐人核验批准人身份暂未实现，等真实仓库与 Rulesets 再验。
 # - 如果 PR 申请了 changes requested，GitHub 本身会阻止合入。
