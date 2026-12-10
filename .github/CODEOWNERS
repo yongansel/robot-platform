@@ -1,0 +1,21 @@
+# 路径 owner：高风险路径必须由对应 owner 审批。
+# 把 @your-org/... 换成实际的 GitHub 团队/用户。
+
+*                       @your-org/platform-owners
+/docs/                  @your-org/docs-owners
+
+/modules/perception/    @your-org/perception-owners
+/modules/skills/        @your-org/skills-owners
+/modules/cognition/     @your-org/cognition-owners
+/modules/data/          @your-org/data-owners
+
+/modules/control/       @your-org/control-owners @your-org/safety-owners
+/modules/safety/        @your-org/safety-owners
+/modules/arms/          @your-org/hardware-owners
+/modules/grippers/      @your-org/hardware-owners
+/modules/sensors/       @your-org/hardware-owners
+
+/security/              @your-org/security
+/deploy/                @your-org/platform-owners @your-org/security
+/.github/               @your-org/platform-owners @your-org/security
+/policy/                @your-org/platform-owners @your-org/security
