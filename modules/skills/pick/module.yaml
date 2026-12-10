@@ -1,7 +1,7 @@
 # 模块元数据：modules/skills/pick
 name: skills.pick
 version: 0.1.0
-owner: "@REPLACE-WITH-GITHUB-HANDLE"
+owner: "@yongansel"
 status: beta
 description: >
   pick 技能骨架：只依赖 PerceptionService 契约，产出抓取意图，不直接下发执行器命令。
