@@ -1,4 +1,4 @@
-.PHONY: validate validate-template validate-modules classify labels-dry labels-apply
+.PHONY: validate validate-modules classify labels-dry labels-apply
 
 PY ?= python
 
@@ -6,12 +6,8 @@ PY ?= python
 validate:
 	$(PY) tools/validate_repo.py
 
-# 模板自检：只在 repo-template 侧有意义（要求 hil.yml 等模板专属文件）。
-validate-template:
-	$(PY) tools/validate_template.py
-
 # 模块元数据一致性：module.yaml / module-map.yaml / OWNERSHIP.md / CODEOWNERS。
-# 本仓还没有 module.yaml 时，校验器会 WARN 放行。
+# fail-closed：模块目录缺 module.yaml 或元数据不一致都会失败。
 validate-modules:
 	$(PY) tools/validate_modules.py --root . \
 		--map module-map.yaml \

@@ -75,9 +75,8 @@ pytest -q tests/contract
 # 风险分类
 python tools/risk_classify.py --files changed.txt --policy policy/risk-tiers.yaml
 
-# 治理自检：实例仓（平时用这个）/ 模板（只在模板侧有意义）
+# 治理自检
 python tools/validate_repo.py
-python tools/validate_template.py
 ```
 
 ## 约定
